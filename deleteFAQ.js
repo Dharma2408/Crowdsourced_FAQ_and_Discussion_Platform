@@ -15,7 +15,6 @@ const run = async () => {
 
     const questionText = 'What is this internship about?';
     
-    // 1. Delete FAQ
     const faq = await FAQ.findOneAndDelete({ question: questionText });
     if (faq) {
       console.log(`Deleted FAQ: "${faq.question}"`);
@@ -23,7 +22,6 @@ const run = async () => {
       console.log('No FAQ found matching that question.');
     }
 
-    // 2. Reset original question status
     const question = await Question.findOne({ question: questionText });
     if (question) {
       question.status = 'pending';
