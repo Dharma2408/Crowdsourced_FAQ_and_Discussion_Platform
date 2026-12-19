@@ -15,9 +15,17 @@ const ReplySchema = new mongoose.Schema({
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User'
   }],
+  adminUpvotes: [{
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Admin'
+  }],
   downvotes: [{
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User'
+  }],
+  adminDownvotes: [{
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Admin'
   }],
   upvoteCount: {
     type: Number,
@@ -77,6 +85,10 @@ const QuestionSchema = new mongoose.Schema({
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User'
   }],
+  adminUpvotes: [{
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Admin'
+  }],
   upvoteCount: {
     type: Number,
     default: 0
@@ -84,6 +96,10 @@ const QuestionSchema = new mongoose.Schema({
   downvotes: [{
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User'
+  }],
+  adminDownvotes: [{
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Admin'
   }],
   downvoteCount: {
     type: Number,

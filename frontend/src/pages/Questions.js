@@ -62,6 +62,7 @@ function Questions() {
 
   const token = localStorage.getItem('token');
   const user = JSON.parse(localStorage.getItem('user') || '{}');
+  const accountModel = user.accountModel || (user.role === 'admin' ? 'Admin' : 'User');
   const config = { headers: { 'x-auth-token': token } };
   const navigate = useNavigate();
   const isAdmin = user.role === 'admin';
@@ -117,40 +118,30 @@ function Questions() {
   }, [questions]);
 
   // --- Voting helpers ---
-  const hasUpvoted = (q) => {
+  const hasVoted = (voters) => {
     const userId = user.id || user._id;
-    if (!q || !q.upvotes || !userId) return false;
-    return q.upvotes.some(u => {
-      const uId = u._id ? u._id.toString() : (u.id ? u.id.toString() : u.toString());
-      return uId === userId;
+    if (!voters || !userId) return false;
+    return voters.some(voter => {
+      const voterId = voter._id ? voter._id.toString() : (voter.id ? voter.id.toString() : voter.toString());
+      const voterModel = voter.accountModel || 'User';
+      return voterId === userId.toString() && voterModel === accountModel;
     });
+  };
+
+  const hasUpvoted = (q) => {
+    return hasVoted(q && q.upvotes);
   };
 
   const hasDownvoted = (q) => {
-    const userId = user.id || user._id;
-    if (!q || !q.downvotes || !userId) return false;
-    return q.downvotes.some(u => {
-      const uId = u._id ? u._id.toString() : (u.id ? u.id.toString() : u.toString());
-      return uId === userId;
-    });
+    return hasVoted(q && q.downvotes);
   };
 
   const hasReplyUpvoted = (reply) => {
-    const userId = user.id || user._id;
-    if (!reply || !reply.upvotes || !userId) return false;
-    return reply.upvotes.some(u => {
-      const uId = u._id ? u._id.toString() : (u.id ? u.id.toString() : u.toString());
-      return uId === userId;
-    });
+    return hasVoted(reply && reply.upvotes);
   };
 
   const hasReplyDownvoted = (reply) => {
-    const userId = user.id || user._id;
-    if (!reply || !reply.downvotes || !userId) return false;
-    return reply.downvotes.some(u => {
-      const uId = u._id ? u._id.toString() : (u.id ? u.id.toString() : u.toString());
-      return uId === userId;
-    });
+    return hasVoted(reply && reply.downvotes);
   };
 
   const sortedReplies = (replies) => [...(replies || [])].sort((a, b) => {

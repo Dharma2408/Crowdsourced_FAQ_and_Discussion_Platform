@@ -2,11 +2,25 @@ const express = require('express');
 const router = express.Router();
 const Notification = require('../models/Notification');
 const auth = require('../middleware/auth');
+const resolveIdentity = auth.resolveIdentity;
+
+function recipientFilter(identity) {
+  const filter = { userId: identity.id };
+  if (identity.model === 'User') {
+    filter.$or = [
+      { userModel: 'User' },
+      { userModel: { $exists: false } }
+    ];
+  } else {
+    filter.userModel = identity.model;
+  }
+  return filter;
+}
 
 // Get all notifications for current user
-router.get('/', auth, async (req, res) => {
+router.get('/', auth, resolveIdentity, async (req, res) => {
   try {
-    const notifications = await Notification.find({ userId: req.user.id })
+    const notifications = await Notification.find(recipientFilter(req.identity))
       .sort({ createdAt: -1 })
       .limit(50);
     res.json(notifications);
@@ -17,10 +31,10 @@ router.get('/', auth, async (req, res) => {
 });
 
 // Mark all as read
-router.post('/mark-read', auth, async (req, res) => {
+router.post('/mark-read', auth, resolveIdentity, async (req, res) => {
   try {
     await Notification.updateMany(
-      { userId: req.user.id, isRead: false },
+      { ...recipientFilter(req.identity), isRead: false },
       { isRead: true }
     );
     res.json({ message: 'All notifications marked as read' });
@@ -31,10 +45,10 @@ router.post('/mark-read', auth, async (req, res) => {
 });
 
 // Mark one as read
-router.post('/:id/read', auth, async (req, res) => {
+router.post('/:id/read', auth, resolveIdentity, async (req, res) => {
   try {
     const notification = await Notification.findOneAndUpdate(
-      { _id: req.params.id, userId: req.user.id },
+      { _id: req.params.id, ...recipientFilter(req.identity) },
       { isRead: true },
       { new: true }
     );
@@ -49,11 +63,11 @@ router.post('/:id/read', auth, async (req, res) => {
 });
 
 // Delete a notification
-router.delete('/:id', auth, async (req, res) => {
+router.delete('/:id', auth, resolveIdentity, async (req, res) => {
   try {
     const notification = await Notification.findOneAndDelete({
       _id: req.params.id,
-      userId: req.user.id
+      ...recipientFilter(req.identity)
     });
     if (!notification) {
       return res.status(404).json({ message: 'Notification not found' });

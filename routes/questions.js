@@ -4,7 +4,9 @@ const Question = require('../models/Question');
 const FAQ = require('../models/FAQ');
 const User = require('../models/User');
 const Admin = require('../models/Admin');
+const Notification = require('../models/Notification');
 const auth = require('../middleware/auth');
+const resolveIdentity = auth.resolveIdentity;
 const {
   DUPLICATE_CONFIDENCE_THRESHOLD,
   compareQuestions,
@@ -25,27 +27,79 @@ function removeObjectId(items, userId) {
 
 function syncQuestionVoteCounts(question) {
   question.upvotes = question.upvotes || [];
+  question.adminUpvotes = question.adminUpvotes || [];
   question.downvotes = question.downvotes || [];
-  question.upvoteCount = question.upvotes.length;
-  question.downvoteCount = question.downvotes.length;
+  question.adminDownvotes = question.adminDownvotes || [];
+  question.upvoteCount = question.upvotes.length + question.adminUpvotes.length;
+  question.downvoteCount = question.downvotes.length + question.adminDownvotes.length;
 }
 
 function syncReplyVoteCounts(reply) {
   reply.upvotes = reply.upvotes || [];
+  reply.adminUpvotes = reply.adminUpvotes || [];
   reply.downvotes = reply.downvotes || [];
-  reply.upvoteCount = reply.upvotes.length;
-  reply.downvoteCount = reply.downvotes.length;
+  reply.adminDownvotes = reply.adminDownvotes || [];
+  reply.upvoteCount = reply.upvotes.length + reply.adminUpvotes.length;
+  reply.downvoteCount = reply.downvotes.length + reply.adminDownvotes.length;
+}
+
+function populateVoters(query, projection = 'name email') {
+  return query
+    .populate('upvotes', projection)
+    .populate('adminUpvotes', projection)
+    .populate('downvotes', projection)
+    .populate('adminDownvotes', projection)
+    .populate('replies.upvotes', projection)
+    .populate('replies.adminUpvotes', projection)
+    .populate('replies.downvotes', projection)
+    .populate('replies.adminDownvotes', projection);
+}
+
+function serializeVoters(voters, model) {
+  return (voters || []).filter(Boolean).map(voter => {
+    const value = typeof voter.toObject === 'function' ? voter.toObject() : voter;
+    return value && typeof value === 'object'
+      ? { ...value, accountModel: model }
+      : { _id: value, accountModel: model };
+  });
+}
+
+function serializeQuestion(question) {
+  if (!question) return question;
+  const value = typeof question.toObject === 'function' ? question.toObject() : { ...question };
+  value.upvotes = [
+    ...serializeVoters(value.upvotes, 'User'),
+    ...serializeVoters(value.adminUpvotes, 'Admin')
+  ];
+  value.downvotes = [
+    ...serializeVoters(value.downvotes, 'User'),
+    ...serializeVoters(value.adminDownvotes, 'Admin')
+  ];
+  delete value.adminUpvotes;
+  delete value.adminDownvotes;
+  value.replies = (value.replies || []).map(reply => {
+    const serialized = { ...reply };
+    serialized.upvotes = [
+      ...serializeVoters(reply.upvotes, 'User'),
+      ...serializeVoters(reply.adminUpvotes, 'Admin')
+    ];
+    serialized.downvotes = [
+      ...serializeVoters(reply.downvotes, 'User'),
+      ...serializeVoters(reply.adminDownvotes, 'Admin')
+    ];
+    delete serialized.adminUpvotes;
+    delete serialized.adminDownvotes;
+    return serialized;
+  });
+  return value;
 }
 
 function populateQuestion(questionId) {
-  return Question.findById(questionId)
+  return populateVoters(Question.findById(questionId))
     .populate('createdBy', 'name email role spurtiPoints')
     .populate('replies.createdBy', 'name email role spurtiPoints')
-    .populate('replies.upvotes', '_id name email')
-    .populate('replies.downvotes', '_id name email')
     .populate('replies.markedSolutionBy', 'name email role spurtiPoints')
-    .populate('upvotes', '_id name email')
-    .populate('downvotes', '_id name email');
+    .then(serializeQuestion);
 }
 
 function serializeSimilarMatch(match) {
@@ -110,12 +164,16 @@ router.get('/', async (req, res) => {
       .populate('createdBy', 'name email role spurtiPoints')
       .populate('replies.createdBy', 'name email role spurtiPoints')
       .populate('replies.upvotes', 'name email')
+      .populate('replies.adminUpvotes', 'name email')
       .populate('replies.downvotes', 'name email')
+      .populate('replies.adminDownvotes', 'name email')
       .populate('replies.markedSolutionBy', 'name email role spurtiPoints')
       .populate('upvotes', 'name email')
+      .populate('adminUpvotes', 'name email')
       .populate('downvotes', 'name email')
+      .populate('adminDownvotes', 'name email')
       .sort({ upvoteCount: -1, createdAt: -1 });
-    res.json(questions);
+    res.json(questions.map(serializeQuestion));
   } catch (err) {
     res.status(500).json({ message: 'Error fetching questions' });
   }
@@ -128,18 +186,22 @@ router.get('/my', auth, async (req, res) => {
       .populate('createdBy', 'name email role spurtiPoints')
       .populate('replies.createdBy', 'name email role spurtiPoints')
       .populate('replies.upvotes', 'name email')
+      .populate('replies.adminUpvotes', 'name email')
       .populate('replies.downvotes', 'name email')
+      .populate('replies.adminDownvotes', 'name email')
       .populate('replies.markedSolutionBy', 'name email role spurtiPoints')
       .populate('upvotes', 'name email')
+      .populate('adminUpvotes', 'name email')
       .populate('downvotes', 'name email')
+      .populate('adminDownvotes', 'name email')
       .sort({ createdAt: -1 });
-    res.json(questions);
+    res.json(questions.map(serializeQuestion));
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
   }
 });
 
-router.post('/', auth, async (req, res) => {
+router.post('/', auth, resolveIdentity, async (req, res) => {
   const { question, confirmSimilar = false } = req.body;
   
   if (!question || question.trim().length === 0) {
@@ -171,8 +233,8 @@ router.post('/', auth, async (req, res) => {
     
     const newQuestion = new Question({
       question: question.trim(),
-      createdBy: req.user.id,
-      createdByModel: req.user.role === 'admin' ? 'Admin' : 'User',
+      createdBy: req.identity.id,
+      createdByModel: req.identity.model,
       similarity: bestMatch ? bestMatch.score : 0,
       similarityPercent: bestMatch ? bestMatch.confidence : 0,
       similarTo: bestMatch ? bestMatch.data._id : null,
@@ -198,20 +260,25 @@ router.post('/', auth, async (req, res) => {
   }
 });
 
-router.post('/:id/upvote', auth, async (req, res) => {
+router.post('/:id/upvote', auth, resolveIdentity, async (req, res) => {
   try {
     const question = await Question.findById(req.params.id);
     if (!question) {
       return res.status(404).json({ message: 'Question not found' });
     }
     
-    const alreadyUpvoted = hasObjectId(question.upvotes, req.user.id);
+    const voterPrefix = req.identity.model === 'Admin' ? 'admin' : '';
+    const upvotesField = voterPrefix ? 'adminUpvotes' : 'upvotes';
+    const downvotesField = voterPrefix ? 'adminDownvotes' : 'downvotes';
+    question[upvotesField] = question[upvotesField] || [];
+    question[downvotesField] = question[downvotesField] || [];
+    const alreadyUpvoted = hasObjectId(question[upvotesField], req.identity.id.toString());
     
     if (alreadyUpvoted) {
-      question.upvotes = removeObjectId(question.upvotes, req.user.id);
+      question[upvotesField] = removeObjectId(question[upvotesField], req.identity.id.toString());
     } else {
-      question.downvotes = removeObjectId(question.downvotes, req.user.id);
-      question.upvotes.push(req.user.id);
+      question[downvotesField] = removeObjectId(question[downvotesField], req.identity.id.toString());
+      question[upvotesField].push(req.identity.id);
     }
 
     syncQuestionVoteCounts(question);
@@ -235,20 +302,25 @@ router.post('/:id/upvote', auth, async (req, res) => {
   }
 });
 
-router.post('/:id/downvote', auth, async (req, res) => {
+router.post('/:id/downvote', auth, resolveIdentity, async (req, res) => {
   try {
     const question = await Question.findById(req.params.id);
     if (!question) {
       return res.status(404).json({ message: 'Question not found' });
     }
 
-    const alreadyDownvoted = hasObjectId(question.downvotes, req.user.id);
+    const voterPrefix = req.identity.model === 'Admin' ? 'admin' : '';
+    const downvotesField = voterPrefix ? 'adminDownvotes' : 'downvotes';
+    const upvotesField = voterPrefix ? 'adminUpvotes' : 'upvotes';
+    question[downvotesField] = question[downvotesField] || [];
+    question[upvotesField] = question[upvotesField] || [];
+    const alreadyDownvoted = hasObjectId(question[downvotesField], req.identity.id.toString());
 
     if (alreadyDownvoted) {
-      question.downvotes = removeObjectId(question.downvotes, req.user.id);
+      question[downvotesField] = removeObjectId(question[downvotesField], req.identity.id.toString());
     } else {
-      question.upvotes = removeObjectId(question.upvotes, req.user.id);
-      question.downvotes.push(req.user.id);
+      question[upvotesField] = removeObjectId(question[upvotesField], req.identity.id.toString());
+      question[downvotesField].push(req.identity.id);
     }
 
     syncQuestionVoteCounts(question);
@@ -266,7 +338,7 @@ router.post('/:id/downvote', auth, async (req, res) => {
   }
 });
 
-router.post('/:id/reply', auth, async (req, res) => {
+router.post('/:id/reply', auth, resolveIdentity, async (req, res) => {
   const { text } = req.body;
   
   if (!text || text.trim().length === 0) {
@@ -281,30 +353,22 @@ router.post('/:id/reply', auth, async (req, res) => {
     
     question.replies.push({
       text: text.trim(),
-      createdBy: req.user.id,
-      createdByModel: req.user.role === 'admin' ? 'Admin' : 'User'
+      createdBy: req.identity.id,
+      createdByModel: req.identity.model
     });
     
     await question.save();
 
     // Notify question owner
-    if (question.createdBy && question.createdBy.toString() !== req.user.id) {
+    if (question.createdBy && (
+      question.createdBy.toString() !== req.identity.id.toString()
+      || (question.createdByModel || 'User') !== req.identity.model
+    )) {
       try {
-        const Notification = require('../models/Notification');
-        let replyUser;
-        let displayName = 'A student';
-        if (req.user.role === 'admin') {
-          const Admin = require('../models/Admin');
-          replyUser = await Admin.findById(req.user.id);
-          displayName = replyUser ? `Admin ${replyUser.name}` : 'An Admin';
-        } else {
-          replyUser = await User.findById(req.user.id);
-          displayName = replyUser ? replyUser.name : 'A student';
-        }
-
         const newNotification = new Notification({
           userId: question.createdBy,
-          text: `💬 ${displayName} replied to your question: "${question.question.substring(0, 40)}..."`,
+          userModel: question.createdByModel || 'User',
+          text: `💬 ${req.identity.model === 'Admin' ? 'Admin ' : ''}${req.identity.account.name} replied to your question: "${question.question.substring(0, 40)}..."`,
           type: 'reply',
           link: `/questions`
         });
@@ -323,7 +387,7 @@ router.post('/:id/reply', auth, async (req, res) => {
   }
 });
 
-router.post('/:id/replies/:replyId/upvote', auth, async (req, res) => {
+router.post('/:id/replies/:replyId/upvote', auth, resolveIdentity, async (req, res) => {
   try {
     const question = await Question.findById(req.params.id);
     if (!question) {
@@ -335,13 +399,18 @@ router.post('/:id/replies/:replyId/upvote', auth, async (req, res) => {
       return res.status(404).json({ message: 'Reply not found' });
     }
 
-    const alreadyUpvoted = hasObjectId(reply.upvotes, req.user.id);
+    const voterPrefix = req.identity.model === 'Admin' ? 'admin' : '';
+    const upvotesField = voterPrefix ? 'adminUpvotes' : 'upvotes';
+    const downvotesField = voterPrefix ? 'adminDownvotes' : 'downvotes';
+    reply[upvotesField] = reply[upvotesField] || [];
+    reply[downvotesField] = reply[downvotesField] || [];
+    const alreadyUpvoted = hasObjectId(reply[upvotesField], req.identity.id.toString());
 
     if (alreadyUpvoted) {
-      reply.upvotes = removeObjectId(reply.upvotes, req.user.id);
+      reply[upvotesField] = removeObjectId(reply[upvotesField], req.identity.id.toString());
     } else {
-      reply.downvotes = removeObjectId(reply.downvotes, req.user.id);
-      reply.upvotes.push(req.user.id);
+      reply[downvotesField] = removeObjectId(reply[downvotesField], req.identity.id.toString());
+      reply[upvotesField].push(req.identity.id);
     }
 
     syncReplyVoteCounts(reply);
@@ -354,7 +423,7 @@ router.post('/:id/replies/:replyId/upvote', auth, async (req, res) => {
   }
 });
 
-router.post('/:id/replies/:replyId/downvote', auth, async (req, res) => {
+router.post('/:id/replies/:replyId/downvote', auth, resolveIdentity, async (req, res) => {
   try {
     const question = await Question.findById(req.params.id);
     if (!question) {
@@ -366,13 +435,18 @@ router.post('/:id/replies/:replyId/downvote', auth, async (req, res) => {
       return res.status(404).json({ message: 'Reply not found' });
     }
 
-    const alreadyDownvoted = hasObjectId(reply.downvotes, req.user.id);
+    const voterPrefix = req.identity.model === 'Admin' ? 'admin' : '';
+    const downvotesField = voterPrefix ? 'adminDownvotes' : 'downvotes';
+    const upvotesField = voterPrefix ? 'adminUpvotes' : 'upvotes';
+    reply[downvotesField] = reply[downvotesField] || [];
+    reply[upvotesField] = reply[upvotesField] || [];
+    const alreadyDownvoted = hasObjectId(reply[downvotesField], req.identity.id.toString());
 
     if (alreadyDownvoted) {
-      reply.downvotes = removeObjectId(reply.downvotes, req.user.id);
+      reply[downvotesField] = removeObjectId(reply[downvotesField], req.identity.id.toString());
     } else {
-      reply.upvotes = removeObjectId(reply.upvotes, req.user.id);
-      reply.downvotes.push(req.user.id);
+      reply[upvotesField] = removeObjectId(reply[upvotesField], req.identity.id.toString());
+      reply[downvotesField].push(req.identity.id);
     }
 
     syncReplyVoteCounts(reply);
@@ -385,15 +459,16 @@ router.post('/:id/replies/:replyId/downvote', auth, async (req, res) => {
   }
 });
 
-router.post('/:id/replies/:replyId/solution', auth, async (req, res) => {
+router.post('/:id/replies/:replyId/solution', auth, resolveIdentity, async (req, res) => {
   try {
     const question = await Question.findById(req.params.id);
     if (!question) {
       return res.status(404).json({ message: 'Question not found' });
     }
 
-    const isAsker = question.createdBy?.toString() === req.user.id;
-    const isAdmin = req.user.role === 'admin';
+    const isAsker = question.createdBy?.toString() === req.identity.id.toString()
+      && (question.createdByModel || 'User') === req.identity.model;
+    const isAdmin = req.identity.model === 'Admin';
 
     if (!isAsker && !isAdmin) {
       return res.status(403).json({ message: 'Only the asker or an admin can mark a solution' });
@@ -405,8 +480,6 @@ router.post('/:id/replies/:replyId/solution', auth, async (req, res) => {
     }
 
     const shouldMark = !reply.isSolution;
-    const Notification = require('../models/Notification');
-
     // 1. Unmark all existing solutions and deduct points
     for (const existingReply of question.replies) {
       if (existingReply.isSolution) {
@@ -414,13 +487,15 @@ router.post('/:id/replies/:replyId/solution', auth, async (req, res) => {
         existingReply.markedSolutionBy = null;
         existingReply.markedSolutionByModel = 'User';
         
-        const prevAuthor = await User.findById(existingReply.createdBy);
+        const prevAuthorModel = existingReply.createdByModel || 'User';
+        const prevAuthor = await (prevAuthorModel === 'Admin' ? Admin : User).findById(existingReply.createdBy);
         if (prevAuthor) {
           prevAuthor.spurtiPoints = Math.max(0, (prevAuthor.spurtiPoints || 10) - 2);
           await prevAuthor.save();
           
           const prevNotif = new Notification({
             userId: prevAuthor._id,
+            userModel: prevAuthorModel,
             text: `⚠️ Your reply was unmarked as a solution. -2 SP. (Current Balance: ${prevAuthor.spurtiPoints} SP)`,
             type: 'points',
             link: `/questions`
@@ -432,13 +507,14 @@ router.post('/:id/replies/:replyId/solution', auth, async (req, res) => {
 
     // 2. Mark/unmark selected reply
     reply.isSolution = shouldMark;
-    reply.markedSolutionBy = shouldMark ? req.user.id : null;
-    reply.markedSolutionByModel = shouldMark ? (req.user.role === 'admin' ? 'Admin' : 'User') : 'User';
+    reply.markedSolutionBy = shouldMark ? req.identity.id : null;
+    reply.markedSolutionByModel = shouldMark ? req.identity.model : 'User';
 
     await question.save();
 
     // 3. Award points and notify for the new solution state
-    const replyAuthor = await User.findById(reply.createdBy);
+    const replyAuthorModel = reply.createdByModel || 'User';
+    const replyAuthor = await (replyAuthorModel === 'Admin' ? Admin : User).findById(reply.createdBy);
     if (replyAuthor) {
       if (shouldMark) {
         replyAuthor.spurtiPoints = (replyAuthor.spurtiPoints || 10) + 2;
@@ -446,6 +522,7 @@ router.post('/:id/replies/:replyId/solution', auth, async (req, res) => {
         
         const newNotif = new Notification({
           userId: replyAuthor._id,
+          userModel: replyAuthorModel,
           text: `🎉 Your reply on question: "${question.question.substring(0, 30)}..." was marked as the solution! Awarded +2 SP. (Current Balance: ${replyAuthor.spurtiPoints} SP)`,
           type: 'solution',
           link: `/questions`
@@ -457,6 +534,7 @@ router.post('/:id/replies/:replyId/solution', auth, async (req, res) => {
         
         const newNotif = new Notification({
           userId: replyAuthor._id,
+          userModel: replyAuthorModel,
           text: `⚠️ Your reply was unmarked as a solution. -2 SP. (Current Balance: ${replyAuthor.spurtiPoints} SP)`,
           type: 'points',
           link: `/questions`
@@ -482,12 +560,16 @@ router.get('/pending', auth, async (req, res) => {
       .populate('createdBy', 'name email role spurtiPoints')
       .populate('replies.createdBy', 'name email role spurtiPoints')
       .populate('replies.upvotes', 'name email')
+      .populate('replies.adminUpvotes', 'name email')
       .populate('replies.downvotes', 'name email')
+      .populate('replies.adminDownvotes', 'name email')
       .populate('upvotes', 'name email')
+      .populate('adminUpvotes', 'name email')
       .populate('downvotes', 'name email')
+      .populate('adminDownvotes', 'name email')
       .sort({ upvoteCount: -1, createdAt: -1 });
     
-    res.json(questions);
+    res.json(questions.map(serializeQuestion));
   } catch (err) {
     res.status(500).json({ message: 'Error fetching pending questions' });
   }
@@ -508,12 +590,16 @@ router.get('/faq-requests', auth, async (req, res) => {
       .populate('createdBy', 'name email role spurtiPoints')
       .populate('replies.createdBy', 'name email role spurtiPoints')
       .populate('replies.upvotes', 'name email')
+      .populate('replies.adminUpvotes', 'name email')
       .populate('replies.downvotes', 'name email')
+      .populate('replies.adminDownvotes', 'name email')
       .populate('upvotes', 'name email')
+      .populate('adminUpvotes', 'name email')
       .populate('downvotes', 'name email')
+      .populate('adminDownvotes', 'name email')
       .sort({ upvoteCount: -1, createdAt: -1 });
     
-    res.json(questions);
+    res.json(questions.map(serializeQuestion));
   } catch (err) {
     console.error('Error fetching FAQ requests:', err);
     res.status(500).json({ message: 'Error fetching FAQ requests' });
@@ -550,7 +636,8 @@ router.post('/:id/approve', auth, async (req, res) => {
 
     // Award +5 SP points if not already approved, and notify the asker
     if (!wasAlreadyApproved && question.createdBy) {
-      const asker = await User.findById(question.createdBy);
+      const askerModel = question.createdByModel || 'User';
+      const asker = await (askerModel === 'Admin' ? Admin : User).findById(question.createdBy);
       if (asker) {
         asker.spurtiPoints = (asker.spurtiPoints || 10) + 5;
         await asker.save();
@@ -558,6 +645,7 @@ router.post('/:id/approve', auth, async (req, res) => {
         const Notification = require('../models/Notification');
         const notif = new Notification({
           userId: asker._id,
+          userModel: askerModel,
           text: `🏆 Your question: "${question.question.substring(0, 30)}..." was promoted to FAQ! Awarded +5 SP. (Current Balance: ${asker.spurtiPoints} SP)`,
           type: 'faq_promotion',
           link: '/faqs'

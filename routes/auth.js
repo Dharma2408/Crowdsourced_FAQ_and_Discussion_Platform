@@ -52,7 +52,7 @@ router.post('/signup', async (req, res) => {
     res.status(201).json({
       message: 'Signup successful!',
       token,
-      user: { id: newUser._id, name: newUser.name, email: newUser.email, role: newUser.role, spurtiPoints: newUser.spurtiPoints }
+      user: { id: newUser._id, name: newUser.name, email: newUser.email, role: newUser.role, accountModel: 'User', spurtiPoints: newUser.spurtiPoints }
     });
   } catch (err) {
     console.error('Signup Error:', err);
@@ -86,7 +86,7 @@ router.post('/login', async (req, res) => {
       return res.json({
         message: 'Login successful!',
         token,
-        user: { id: admin._id, name: admin.name, email: admin.email, role: 'admin', spurtiPoints: admin.spurtiPoints || 10 }
+        user: { id: admin._id, name: admin.name, email: admin.email, role: 'admin', accountModel: 'Admin', spurtiPoints: admin.spurtiPoints || 10 }
       });
     }
 
@@ -110,7 +110,7 @@ router.post('/login', async (req, res) => {
     res.json({
       message: 'Login successful!',
       token,
-      user: { id: user._id, name: user.name, email: user.email, role: user.role || 'student', spurtiPoints: user.spurtiPoints }
+      user: { id: user._id, name: user.name, email: user.email, role: user.role || 'student', accountModel: 'User', spurtiPoints: user.spurtiPoints }
     });
   } catch (err) {
     console.error('Login Error:', err);
@@ -123,10 +123,12 @@ router.get('/me', auth, async (req, res) => {
   try {
     let user = await Admin.findById(req.user.id).select('-password');
     let role = 'admin';
+    let accountModel = 'Admin';
     
     if (!user) {
       user = await User.findById(req.user.id).select('-password');
       role = user ? (user.role || 'student') : 'student';
+      accountModel = 'User';
     }
     
     if (!user) {
@@ -139,6 +141,7 @@ router.get('/me', auth, async (req, res) => {
         name: user.name,
         email: user.email,
         role: role,
+        accountModel,
         spurtiPoints: user.spurtiPoints
       }
     });
@@ -231,6 +234,7 @@ router.put('/profile', auth, async (req, res) => {
         name: user.name,
         email: user.email,
         role: isStudent ? (user.role || 'student') : 'admin',
+        accountModel: isStudent ? 'User' : 'Admin',
         spurtiPoints: user.spurtiPoints
       }
     });
