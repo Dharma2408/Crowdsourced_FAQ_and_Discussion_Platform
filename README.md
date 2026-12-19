@@ -74,16 +74,7 @@ npm start
 Production build: `cd frontend && npm run build`.
 To sign up as a student, the email must be listed in `config/allowedEmails.js`.
 
-## Screenshots
-| FAQ Directory | Mini Yaksha chatbot |
-|---|---|
-| ![FAQ](docs/screenshots/1-faq-directory.png) | ![Chatbot](docs/screenshots/2-mini-yaksha.png) |
 
-| Duplicate Shield | Leaderboard |
-|---|---|
-| ![Duplicate](docs/screenshots/3-duplicate-shield.png) | ![Leaderboard](docs/screenshots/4-leaderboard.png) |
-
-![Notifications](docs/screenshots/5-notifications.png)
 
 ## AI development experience – Code0
 I used the **Code0 VS Code extension** as a planning and coding assistant. For each task Code0 produced a plan that I reviewed and approved before any change; plans are recorded in `.code0/tasks/`. I read every diff, ran the relevant checks and tested behaviour by hand.
