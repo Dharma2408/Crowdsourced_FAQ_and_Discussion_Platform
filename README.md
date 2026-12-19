@@ -1,171 +1,102 @@
-# Vicharanashala Crowdsourced FAQ & Discussion Space
+Samagama.ai – Crowdsourced FAQ & Discussion Platform
 
-A modern MERN-stack Q&A and community discussion platform built for **VINS (Vicharanashala Internship)**—a free, open-source online internship run by the **Vicharanashala Lab for Education Design at IIT Ropar**. 
+A MERN-stack Q&A platform for the Vicharanashala Internship (VINS, IIT Ropar). Students search a curated FAQ, ask what is not covered, and discuss with peers. A duplicate-detection engine stops repeated questions, and popular questions are promoted by admins into the official FAQ.
 
-This platform connects students and administrators, featuring a smart duplicate detection system, a real-time discussion feed, an AI chatbot integration, and powerful admin moderation controls.
+Problem it solves
 
----
+The same questions (dates, NOC, certificates, mentorship) are asked again and again, and admins answer each one by hand. Samagama.ai gives students one place to find answers, checks new questions against existing ones, and turns real demand into new FAQs.
 
-## 🌟 Key Features
+Features
 
-### 🧑‍🎓 Student Experience
-- **Interactive FAQ Directory**: Browse and search curated FAQs grouped by sections (e.g., selection process, timelines, NOC guidelines, Rosetta journals) with full-text index searching.
-- **Discussion Space**: Ask questions, add comments, reply to existing threads, and upvote/downvote content to bubble up high-quality discussions.
-- **Smart Duplicate Shield**: Real-time natural language processing (NLP) analysis runs before posting to identify similar FAQs or questions, preventing redundant threads.
-- **Self Soft-Deletion**: Delete your own questions or replies. Deleted replies are replaced with an inline placeholder (`"This message was deleted by author"`), while deleted questions are cleanly hidden from the feed.
-- **Question & Reply Reporting**: Flag inappropriate or incorrect content with custom report reasons.
-- **Solution Marking**: Askers can mark any reply as the "Verified Solution" for their question.
+Students
 
-### 🛡️ Admin Moderation & Operations
-- **Report Moderation Feed**: Review flagged questions and replies in a dedicated "Reports Received" column. Dismiss reports or delete violating content directly.
-- **FAQ Requests Queue**: Automatically capture questions that cross the **20 upvotes threshold** and promote them directly to the FAQ directory with custom answers and categories.
-- **Direct Feed Editing & Publishing**: Edit or delete any question/reply directly from the community feed. Publish community questions directly into the FAQ directory.
-- **Role-Aware Soft-Deletion View**: Admins can inspect the original text of author-deleted or admin-deleted questions/replies directly inline (formatted with a strike-through and red badge tag) for audit trails and moderation.
+Register (email allow-list) and log in with JWT authentication
+Browse and full-text search FAQs grouped by section
+Post questions with a Duplicate Shield (below 45% posts, 45–85% warns, 85% or more is blocked)
+Reply, upvote / downvote, and mark a reply as the verified solution
+Report content, edit or soft-delete own posts
+Notifications, Spurti Points (SP), leaderboard, profile and password change
+Mini Yaksha chatbot that answers from the FAQ and can post unanswered questions to the community
 
-### 🤖 Smart Chatbot Integration (Mini Yaksha)
-- **Inline Assistant**: Get instant automated replies to internship queries.
-- **Auto-Post Fallback**: If Mini Yaksha is unable to answer a query, it displays an inline button prompt asking: *"Would you like to post this question to the community feed automatically?"*. Clicking it submits the question to the Discussion Space in the background without leaving the chat interface.
+Admins
 
----
+Moderation feed for reported questions and replies (dismiss or delete)
+FAQ-requests queue; promote a question to the FAQ with an answer and section, or deny it
+Create, edit and delete FAQs; view original text of deleted posts for audit
+Technologies
+Layer	Technology
+Frontend	React 18, React Router v6, Axios, custom CSS (dark mode)
+Backend	Node.js, Express 4
+Database	MongoDB, Mongoose 8
+Auth	JWT (7-day expiry), bcryptjs
+NLP	natural library with a custom multi-metric scorer
+Architecture
+React SPA (:3000)  --/api-->  Express API (:5005)  --Mongoose-->  MongoDB
+Samagama.ai/
+├── server.js                    # Express entry point
+├── config/allowedEmails.js      # signup allow-list
+├── middleware/auth.js           # JWT verification
+├── models/                      # User, Admin, FAQ, Question (+replies), Notification
+├── routes/                      # auth, faq, questions, notifications
+├── utils/duplicateDetection.js  # similarity engine
+├── seedFaqs.js                  # seeds 60+ FAQs in 9 sections
+└── frontend/src/                # pages, components, context
 
-## 🛠️ Technology Stack
+Similarity score: Dice on stemmed tokens (28%), overlap (18%), character n-gram cosine (18%), token-map cosine (16%), Jaro-Winkler (12%), LCS ratio (8%).
 
-| Layer | Technology |
-|---|---|
-| **Frontend** | React 18, React Router v6, Axios, Custom CSS (Aesthetic Glassmorphism & Dark Mode) |
-| **Backend** | Node.js, Express.js |
-| **Database** | MongoDB, Mongoose ODM (text search indexing, populated references) |
-| **Authentication** | JSON Web Tokens (JWT, 7-day expiry), bcryptjs password hashing |
-| **NLP Similarity** | `natural` NLP library (custom multi-metric scoring algorithm) |
+Setup and installation
 
----
+Requires Node.js 16+, npm 7+ and MongoDB (Atlas or local).
 
-## 📂 Project Directory Structure
-
-```
-Crowdsourced/
-├── config/
-│   └── allowedEmails.js       # Whitelist of email domains/addresses for signups
-├── frontend/                  # React Frontend Application
-│   ├── public/
-│   └── src/
-│       ├── components/
-│       │   └── Sidebar.js     # Responsive navigation sidebar
-│       ├── pages/
-│       │   ├── Login.js       # Login page
-│       │   ├── Signup.js      # Email whitelist-gated registration page
-│       │   ├── FAQ.js         # FAQ search and browsing interface
-│       │   ├── Questions.js   # Discussion Space (Q&A feed)
-│       │   ├── AdminDashboard.js # Mod queue, reports, and FAQ management
-│       │   └── AiSupport.js   # Mini Yaksha Chatbot interface
-│       ├── App.js             # Route configuration and authentication guards
-│       └── index.js
-├── middleware/
-│   └── auth.js                # JWT token validation & role verification
-├── models/
-│   ├── User.js                # User accounts & roles (student, admin)
-│   ├── FAQ.js                 # Curated FAQ entries
-│   ├── Question.js            # Community questions, nested replies, reports, and votes
-│   └── Notification.js        # User notifications schema
-├── routes/
-│   ├── auth.js                # Signup, login, and profile endpoints
-│   ├── faq.js                 # FAQ retrieval, update, and search routes
-│   └── questions.js           # Feed, upvotes, replies, reports, and solutions
-├── utils/
-│   └── duplicateDetection.js  # NLP-based smart similarity check engine
-├── seedFaqs.js                # Database seeder (60+ FAQ items across 9 categories)
-├── server.js                  # Entry point for the Express backend API
-├── package.json               # Backend dependencies and scripts
-└── .env                       # Environment variables (DB URI, JWT secrets, Port)
-```
-
----
-
-## 🧠 Smart Similarity Engine (Duplicate Shield)
-
-To keep the FAQ database and discussion boards clean, a smart algorithm checks all incoming questions against existing FAQs and approved questions:
-
-1. **Similarity Score < 45%**: The question is posted directly.
-2. **Similarity Score 45% – 85%**: The posting is paused. The frontend displays a custom modal showing the similar matching posts and prompts the user to either read them or click **"Post Anyway"**.
-3. **Similarity Score ≥ 85%**: The post is blocked as an absolute duplicate, showing a validation error.
-
-### Scoring Metrics & Weighting
-The similarity score is calculated by combining multiple NLP metrics:
-- **Dice Coefficient on Stemmed Tokens (28%)**: Word overlap on base forms.
-- **Overlap Score (18%)**: Counts matching key terms.
-- **Character N-Gram Cosine (18%)**: Handles typos and partial spelling matches.
-- **Token Map Cosine (16%)**: Analyzes semantic frequency vectors.
-- **Jaro-Winkler Soft Token Matching (12%)**: Computes word-level character alignment.
-- **LCS (Longest Common Subsequence) Ratio (8%)**: Retains original phrase sequence alignment.
-
----
-
-## 🔐 Authentication & Whitelist Security
-- **Email Whitelist**: Registration is restricted to specific users listed in [config/allowedEmails.js](file:///e:/Project_VLED/Crowdsourced/config/allowedEmails.js).
-- **Admin Accounts**: Cannot be signed up publicly. Admin roles (`"admin"`) must be assigned directly inside the MongoDB database.
-
----
-
-## 🚀 Getting Started
-
-### 📋 Prerequisites
-- **Node.js** (v16 or higher)
-- **npm** (v7 or higher)
-- **MongoDB** (Atlas cloud cluster or local database instance)
-
-### 1. Setup Environment Variables
-Create a `.env` file in the root directory:
-
-```env
-MONGO_URI=mongodb+srv://<username>:<password>@cluster.mongodb.net/crowdsourced
-JWT_SECRET=your_jwt_signing_secret_key
+Clone the repo and create a .env file in the root:
+env
+MONGO_URI=mongodb+srv://<user>:<password>@cluster.mongodb.net/crowdsourced
+JWT_SECRET=<a long random string>
 PORT=5005
-```
-
-### 2. Install Dependencies & Seed FAQs
-Run these commands in the project root:
-
-```bash
-# Install backend dependencies
+Install backend dependencies and seed FAQs:
+bash
 npm install
-
-# Seed the FAQ directory with default internship data
 node seedFaqs.js
-```
-
-### 3. Run the Backend Server
-Start the API server on port `5005`:
-
-```bash
-# Start backend in development mode (with nodemon)
+Running the application
+bash
+# terminal 1 – backend (http://localhost:5005)
 npm run dev
-```
 
-### 4. Run the Frontend Server
-Open a new terminal session, navigate to the frontend directory, install dependencies, and start the React dev server:
-
-```bash
-# Move to frontend directory
+# terminal 2 – frontend (http://localhost:3000, proxies /api to :5005)
 cd frontend
-
-# Install frontend dependencies
 npm install
-
-# Start the frontend dev server (runs on port 3000, proxies /api to port 5005)
 npm start
-```
 
-Open [http://localhost:3000](http://localhost:3000) in your web browser.
+Production build: cd frontend && npm run build. To sign up as a student, the email must be listed in config/allowedEmails.js.
 
----
+Screenshots
+FAQ Directory	Mini Yaksha chatbot
+FAQ	Chatbot
+Duplicate Shield	Leaderboard
+Duplicate	Leaderboard
 
-## 🧪 Production Build
+Notifications
 
-To compile the React frontend for production deployment:
+AI development experience – Code0
 
-```bash
-cd frontend
-npm run build
-```
+I used the Code0 VS Code extension as a planning and coding assistant. For each task Code0 produced a plan that I reviewed and approved before any change; plans are recorded in .code0/tasks/. I read every diff, ran the relevant checks and tested behaviour by hand.
 
-This generates an optimized static build directory under `frontend/build` that can be served via static file servers or directly from the Node/Express backend.
+Tasks where I used Code0
+Secured FAQ mutations – made FAQ create, update and delete admin-only (checked against the Admin collection) and stored the creator's model on each FAQ. Verified with student, admin and no-token requests.
+Security and regression verification – tested auth, admin-only FAQ actions and question promotion, and audited the other admin routes. Confirmed each reported risk in the route code.
+Fixed creator and reporter attribution – added refPath model references for questions, replies, FAQs and reports so User and Admin authors resolve correctly, with regression tests and no data migration.
+Model-aware voting and notifications (in progress) – planned support for User and Admin accounts in votes and notifications; existing flows re-tested.
+Testing
+
+Major workflows were tested through API and UI checks: signup / login, protected routes, admin-only actions, duplicate detection, chatbot, voting, replies and solutions, reports, FAQ promotion, leaderboard and notifications.
+
+Known limitations
+No automated test suite is bundled yet
+Default admin accounts are seeded in server.js; move them to environment variables for real deployment
+No password reset or email verification; signup is limited to an allow-list
+JWT stored in localStorage; no rate limiting
+Votes and notifications are not yet model-aware for admin accounts
+Planned: NOC upload, Rosetta journal, offer-letter workflow
+Author
+
+Garaga Dharma Raju
